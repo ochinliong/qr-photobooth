@@ -790,6 +790,13 @@ if (isset($_GET['ajax']) && $_GET['ajax'] === '1') {
                     <button type="button" onclick="resetVisualSearch()" class="btn-visual-action btn-camera">
                         📸 Coba Foto Ulang Cetakan
                     </button>
+                    <?php
+                    $wa_client_search_msg = "Halo YUHU Photobooth, saya mencari foto dari cetakan fisik pada acara " . ($db_client['nama_client'] ?? $resolved_folder) . " tetapi belum ditemukan di galeri. Mohon dibantu, berikut foto cetakan saya:";
+                    $wa_client_search_url = "https://wa.me/6285645471053?text=" . rawurlencode($wa_client_search_msg);
+                    ?>
+                    <a href="<?php echo htmlspecialchars($wa_client_search_url); ?>" target="_blank" class="btn-visual-action" style="background:#10b981; color:#fff; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; gap:8px;">
+                        <span>💬 Bantuan Admin (+62 856-4547-1053)</span>
+                    </a>
                     <button type="button" onclick="closeVisualSearchModal()" class="btn-visual-text">
                         Tutup & Cari Manual di Galeri
                     </button>
