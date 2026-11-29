@@ -181,6 +181,27 @@ function yuhuCompareFineGrids($qGrid, $pGrid, $gw, $gh) {
     return $best;
 }
 
+function yuhuCompareHighResTexture($qGrid, $pGrid, $gw, $gh) {
+    $shifts = [[0,0],[-2,0],[2,0],[0,-2],[0,2],[-1,-1],[1,1],[-1,1],[1,-1],[-3,0],[3,0],[0,-3],[0,3]];
+    $bestScore = 0.0;
+    $bestEdge = 0.0;
+    foreach ($shifts as $sh) {
+        $dx = $sh[0]; $dy = $sh[1];
+        $zL  = yuhuCalcZNCC($qGrid['L'],  $pGrid['L'],  $gw, $gh, $dx, $dy);
+        $zC1 = yuhuCalcZNCC($qGrid['C1'], $pGrid['C1'], $gw, $gh, $dx, $dy);
+        $zC2 = yuhuCalcZNCC($qGrid['C2'], $pGrid['C2'], $gw, $gh, $dx, $dy);
+        $zG  = yuhuCalcZNCC($qGrid['G'],  $pGrid['G'],  $gw, $gh, $dx, $dy);
+
+        $edgePct = max(0.0, $zG) * 100.0;
+        $score = (0.35 * max(0.0, $zL) + 0.25 * max(0.0, 0.5 * ($zC1 + $zC2)) + 0.40 * max(0.0, $zG)) * 100.0;
+        if ($score > $bestScore) {
+            $bestScore = $score;
+            $bestEdge = $edgePct;
+        }
+    }
+    return ['score' => $bestScore, 'edge' => $bestEdge];
+}
+
 function yuhuPackFineGrid($img, $gw, $gh) {
     $thumb = imagecreatetruecolor($gw, $gh);
     imagecopyresampled($thumb, $img, 0, 0, 0, 0, $gw, $gh, imagesx($img), imagesy($img));
@@ -590,12 +611,15 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
     $bestScore = 0.0;
     $bestCoreSim = 0.0;
     $bestHalfMin = 0.0;
-    $STAGE2_THRESHOLD = 52.0;
+    $bestEdgeSim = 0.0;
+    $STAGE2_THRESHOLD = 55.0;
     $MIN_CORE_PEOPLE_SCORE = 48.0;
     $MIN_HALF_POSE_SCORE = 42.0;
+    $MIN_EDGE_TEXTURE_SCORE = 30.0;
     $qFineCache = [];
     $qInnerCache = [];
     $qCoreCache = [];
+    $qHiResCache = [];
 
     foreach ($topCandidates as $cand) {
         $pPath = $cand['path'];
@@ -629,6 +653,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
             'width' => max(16, (int)($pw * 0.48)), 'height' => max(24, (int)($ph * 0.52))
         ]);
         $pCoreFine = $pCoreImg ? yuhuExtractFineGrid($pCoreImg, 16, 24) : null;
+        $pHiResFine = $pCoreImg ? yuhuExtractFineGrid($pCoreImg, 40, 56) : null;
         if ($pCoreImg) imagedestroy($pCoreImg);
 
         imagedestroy($pImg);
@@ -636,12 +661,13 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
         $maxFineSim = 0.0;
         $maxCoreForCand = 0.0;
         $maxHalfMinForCand = 0.0;
+        $maxEdgeForCand = 0.0;
         $varsToTest = array_unique(array_merge($cand['top_vars'], [0, 1]));
 
         foreach ($varsToTest as $vIdx) {
             if (!isset($queryVars[$vIdx]['gd'])) continue;
             $baseGd = $queryVars[$vIdx]['gd'];
-            $tiltAngles = ($vIdx === $cand['top_vars'][0]) ? [0.0, -2.5, 2.5] : [0.0];
+            $tiltAngles = ($vIdx === $cand['top_vars'][0]) ? [0.0, -2.5, 2.5, -4.5, 4.5] : [0.0];
 
             foreach ($tiltAngles as $tAngle) {
                 $qGd = ($tAngle === 0.0) ? $baseGd : @imagerotate($baseGd, $tAngle, 0);
@@ -656,6 +682,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
                 $combinedSim = $fullSim;
                 $coreSim = $fullSim;
                 $halfMin = $fullSim;
+                $edgeSim = 50.0;
                 if ($pInnerFine) {
                     $inKey = "{$vIdx}_{$tAngle}";
                     if (!isset($qInnerCache[$inKey])) {
@@ -672,15 +699,17 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
                             'width' => max(16, (int)($qw * 0.48)), 'height' => max(24, (int)($qh * 0.52))
                         ]);
                         $qCoreCache[$inKey] = $qCo ? yuhuExtractFineGrid($qCo, 16, 24) : null;
+                        $qHiResCache[$inKey] = $qCo ? yuhuExtractFineGrid($qCo, 40, 56) : null;
                         if ($qCo) imagedestroy($qCo);
                     }
                     if ($qInnerCache[$inKey]) {
                         $innerSim = yuhuCompareFineGrids($qInnerCache[$inKey], $pInnerFine, 24, 24);
-                        $quadSim  = yuhuCalcQuadrantScore($qInnerCache[$inKey], $pInnerFine);
                         $skinSim  = yuhuCalcSkinSpatialScore($qInnerCache[$inKey], $pInnerFine);
                         $halfMin  = yuhuCalcHalfPoseMinScore($qInnerCache[$inKey], $pInnerFine);
                         $coreSim  = ($pCoreFine && !empty($qCoreCache[$inKey])) ? yuhuCompareFineGrids($qCoreCache[$inKey], $pCoreFine, 16, 24) : $innerSim;
-                        $combinedSim = (0.10 * $fullSim) + (0.25 * $innerSim) + (0.45 * $coreSim) + (0.10 * $skinSim) + (0.10 * $halfMin);
+                        $hiRes    = ($pHiResFine && !empty($qHiResCache[$inKey])) ? yuhuCompareHighResTexture($qHiResCache[$inKey], $pHiResFine, 40, 56) : ['score' => $coreSim, 'edge' => 50.0];
+                        $edgeSim  = $hiRes['edge'];
+                        $combinedSim = (0.10 * $fullSim) + (0.20 * $innerSim) + (0.25 * $coreSim) + (0.25 * $hiRes['score']) + (0.10 * $skinSim) + (0.10 * $halfMin);
                     }
                 }
 
@@ -689,6 +718,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
                     $maxFineSim = $combinedSim;
                     $maxCoreForCand = $coreSim;
                     $maxHalfMinForCand = $halfMin;
+                    $maxEdgeForCand = $edgeSim;
                 }
             }
         }
@@ -697,11 +727,13 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
             $bestScore = $maxFineSim;
             $bestCoreSim = $maxCoreForCand;
             $bestHalfMin = $maxHalfMinForCand;
+            $bestEdgeSim = $maxEdgeForCand;
             $bestMatch = [
                 'path' => $pPath,
                 'item' => $cand['item'],
                 'score' => round($maxFineSim, 1),
                 'core_score' => round($maxCoreForCand, 1),
+                'edge_score' => round($maxEdgeForCand, 1),
                 'half_min' => round($maxHalfMinForCand, 1),
                 'stage1_score' => round($cand['stage1_score'], 1)
             ];
@@ -712,7 +744,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
         if (isset($qv['gd'])) @imagedestroy($qv['gd']);
     }
 
-    $isValid = ($bestMatch !== null && $bestScore >= $STAGE2_THRESHOLD && $bestCoreSim >= $MIN_CORE_PEOPLE_SCORE && $bestHalfMin >= $MIN_HALF_POSE_SCORE);
+    $isValid = ($bestMatch !== null && $bestScore >= $STAGE2_THRESHOLD && $bestCoreSim >= $MIN_CORE_PEOPLE_SCORE && $bestHalfMin >= $MIN_HALF_POSE_SCORE && $bestEdgeSim >= $MIN_EDGE_TEXTURE_SCORE);
     return [
         'match_found' => $isValid,
         'best_match'  => $isValid ? $bestMatch : null,
