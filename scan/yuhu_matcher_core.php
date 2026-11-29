@@ -584,13 +584,15 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
         return $b['stage1_score'] <=> $a['stage1_score'];
     });
 
-    $topCandidates = array_slice($candidates, 0, 25);
+    $topCandidates = array_slice($candidates, 0, 60);
 
     $bestMatch = null;
     $bestScore = 0.0;
     $bestCoreSim = 0.0;
+    $bestHalfMin = 0.0;
     $STAGE2_THRESHOLD = 52.0;
-    $MIN_CORE_PEOPLE_SCORE = 42.0;
+    $MIN_CORE_PEOPLE_SCORE = 48.0;
+    $MIN_HALF_POSE_SCORE = 42.0;
     $qFineCache = [];
     $qInnerCache = [];
     $qCoreCache = [];
@@ -598,7 +600,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
     foreach ($topCandidates as $cand) {
         $pPath = $cand['path'];
         if (!file_exists($pPath)) continue;
-        if ((microtime(true) - $startTime) > 35.0) break;
+        if ((microtime(true) - $startTime) > 55.0) break;
 
         $pImg = yuhuLoadGdFast($pPath);
         if (!$pImg) continue;
@@ -633,6 +635,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
 
         $maxFineSim = 0.0;
         $maxCoreForCand = 0.0;
+        $maxHalfMinForCand = 0.0;
         $varsToTest = array_unique(array_merge($cand['top_vars'], [0, 1]));
 
         foreach ($varsToTest as $vIdx) {
@@ -652,6 +655,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
 
                 $combinedSim = $fullSim;
                 $coreSim = $fullSim;
+                $halfMin = $fullSim;
                 if ($pInnerFine) {
                     $inKey = "{$vIdx}_{$tAngle}";
                     if (!isset($qInnerCache[$inKey])) {
@@ -676,7 +680,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
                         $skinSim  = yuhuCalcSkinSpatialScore($qInnerCache[$inKey], $pInnerFine);
                         $halfMin  = yuhuCalcHalfPoseMinScore($qInnerCache[$inKey], $pInnerFine);
                         $coreSim  = ($pCoreFine && !empty($qCoreCache[$inKey])) ? yuhuCompareFineGrids($qCoreCache[$inKey], $pCoreFine, 16, 24) : $innerSim;
-                        $combinedSim = (0.20 * $fullSim) + (0.25 * $innerSim) + (0.25 * $coreSim) + (0.10 * $quadSim) + (0.10 * $skinSim) + (0.10 * $halfMin);
+                        $combinedSim = (0.10 * $fullSim) + (0.25 * $innerSim) + (0.45 * $coreSim) + (0.10 * $skinSim) + (0.10 * $halfMin);
                     }
                 }
 
@@ -684,6 +688,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
                 if ($combinedSim > $maxFineSim) {
                     $maxFineSim = $combinedSim;
                     $maxCoreForCand = $coreSim;
+                    $maxHalfMinForCand = $halfMin;
                 }
             }
         }
@@ -691,11 +696,13 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
         if ($maxFineSim > $bestScore) {
             $bestScore = $maxFineSim;
             $bestCoreSim = $maxCoreForCand;
+            $bestHalfMin = $maxHalfMinForCand;
             $bestMatch = [
                 'path' => $pPath,
                 'item' => $cand['item'],
                 'score' => round($maxFineSim, 1),
                 'core_score' => round($maxCoreForCand, 1),
+                'half_min' => round($maxHalfMinForCand, 1),
                 'stage1_score' => round($cand['stage1_score'], 1)
             ];
         }
@@ -705,7 +712,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
         if (isset($qv['gd'])) @imagedestroy($qv['gd']);
     }
 
-    $isValid = ($bestMatch !== null && $bestScore >= $STAGE2_THRESHOLD && $bestCoreSim >= $MIN_CORE_PEOPLE_SCORE);
+    $isValid = ($bestMatch !== null && $bestScore >= $STAGE2_THRESHOLD && $bestCoreSim >= $MIN_CORE_PEOPLE_SCORE && $bestHalfMin >= $MIN_HALF_POSE_SCORE);
     return [
         'match_found' => $isValid,
         'best_match'  => $isValid ? $bestMatch : null,
