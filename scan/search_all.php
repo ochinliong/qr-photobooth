@@ -246,13 +246,19 @@ foreach ($globalIndex as $pPath => $item) {
     }
 }
 
-// Real-Time Delta Check: pindai foto baru yang belum ada di indeks (maks 8 detik)
+// Real-Time Delta Check: Urutkan dari acara & file PALING BARU agar acara hari ini (live) selalu terindeks dulu
+$eventsSorted = $all_events;
+uasort($eventsSorted, function($a, $b) {
+    return (@filemtime($b['prints_dir']) ?: 0) <=> (@filemtime($a['prints_dir']) ?: 0);
+});
 $deltaAdded = 0;
-$deltaBudget = 8.0;
-foreach ($all_events as $folder => $ev) {
+$deltaBudget = 25.0;
+foreach ($eventsSorted as $folder => $ev) {
     $pDir = $ev['prints_dir'];
     if (!is_dir($pDir)) continue;
-    foreach (@scandir($pDir) ?: [] as $pf) {
+    $pFiles = @scandir($pDir) ?: [];
+    rsort($pFiles);
+    foreach ($pFiles as $pf) {
         if ($pf === '.' || $pf === '..' || !preg_match('/\.(jpe?g|png|webp)$/i', $pf)) continue;
         $pPath = str_replace('\\', '/', $pDir) . '/' . $pf;
         $fMtime = @filemtime($pPath) ?: 0;
