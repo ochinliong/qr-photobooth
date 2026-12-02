@@ -473,6 +473,17 @@ function yuhuGenerateQueryVariations($queryImg) {
                     }
                 }
             }
+            // Strip 1:3 dipegang tangan agak naik di atas tengah (top ~14.5%, tinggi ~65%)
+            $shHand = (int)($h * 0.65);
+            $swHand = (int)($shHand / 3.0);
+            $yOffHand = (int)($h * 0.145);
+            if ($swHand < $w && $swHand > 30 && $shHand > 60) {
+                foreach ([0.50, 0.54] as $xf) {
+                    $xOffHand = (int)(($w - $swHand) * $xf);
+                    $cs = @imagecrop($src, ['x' => max(0, $xOffHand), 'y' => max(0, $yOffHand), 'width' => $swHand, 'height' => $shHand]);
+                    if ($cs) $rawCrops[] = $cs;
+                }
+            }
         } else {
             $sw = (int)($h / 3.0);
             if ($sw < $w && $sw > 30) {
