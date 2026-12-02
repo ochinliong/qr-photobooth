@@ -322,26 +322,39 @@ function yuhuCalcSkinSpatialScore($qGrid, $pGrid) {
 }
 
 function yuhuCalcHalfPoseMinScore($qGrid, $pGrid) {
-    $gw = 24;
+    $gw = 24; $gh = 24;
     $halves = [[0, 12], [12, 24]];
-    $scores = [];
-    foreach ($halves as $hr) {
-        $subQL = []; $subPL = []; $subQC1 = []; $subPC1 = []; $subQC2 = []; $subPC2 = [];
-        for ($y = $hr[0]; $y < $hr[1]; $y++) {
-            $row = $y * $gw;
-            for ($x = 0; $x < $gw; $x++) {
-                $idx = $row + $x;
-                $subQL[] = $qGrid['L'][$idx];   $subPL[] = $pGrid['L'][$idx];
-                $subQC1[] = $qGrid['C1'][$idx]; $subPC1[] = $pGrid['C1'][$idx];
-                $subQC2[] = $qGrid['C2'][$idx]; $subPC2[] = $pGrid['C2'][$idx];
+    $bestMin = 0.0;
+    for ($dy = -2; $dy <= 2; $dy++) {
+        for ($dx = -2; $dx <= 2; $dx++) {
+            $scores = [];
+            foreach ($halves as $hr) {
+                $subQL = []; $subPL = []; $subQC1 = []; $subPC1 = []; $subQC2 = []; $subPC2 = [];
+                for ($y = $hr[0]; $y < $hr[1]; $y++) {
+                    $qy = $y + $dy;
+                    if ($qy < 0 || $qy >= $gh) continue;
+                    $pRow = $y * $gw;
+                    $qRow = $qy * $gw;
+                    for ($x = 0; $x < $gw; $x++) {
+                        $qx = $x + $dx;
+                        if ($qx < 0 || $qx >= $gw) continue;
+                        $pIdx = $pRow + $x;
+                        $qIdx = $qRow + $qx;
+                        $subQL[] = $qGrid['L'][$qIdx];   $subPL[] = $pGrid['L'][$pIdx];
+                        $subQC1[] = $qGrid['C1'][$qIdx]; $subPC1[] = $pGrid['C1'][$pIdx];
+                        $subQC2[] = $qGrid['C2'][$qIdx]; $subPC2[] = $pGrid['C2'][$pIdx];
+                    }
+                }
+                $scores[] = (count($subQL) >= 16) ? yuhuFastPackedZNCC(
+                    ['L' => $subQL, 'C1' => $subQC1, 'C2' => $subQC2],
+                    ['L' => $subPL, 'C1' => $subPC1, 'C2' => $subPC2]
+                ) : 0.0;
             }
+            $m = min($scores[0], $scores[1]);
+            if ($m > $bestMin) $bestMin = $m;
         }
-        $scores[] = yuhuFastPackedZNCC(
-            ['L' => $subQL, 'C1' => $subQC1, 'C2' => $subQC2],
-            ['L' => $subPL, 'C1' => $subPC1, 'C2' => $subPC2]
-        );
     }
-    return min($scores[0], $scores[1]);
+    return $bestMin;
 }
 
 function yuhuDetectBrightPaperCrop($img) {
@@ -460,28 +473,27 @@ function yuhuGenerateQueryVariations($queryImg) {
                 }
             }
 
-            foreach ([1.0, 0.82, 0.72, 0.68] as $hFrac) {
+            $stripSpecs = [
+                [0.90, [0.50], 'center'],
+                [0.80, [0.43, 0.50, 0.57], 'both'],
+                [0.72, [0.44, 0.52, 0.60], 'both'],
+                [0.65, [0.46, 0.54], 'up']
+            ];
+            foreach ($stripSpecs as $sp) {
+                $hFrac = $sp[0]; $xPositions = $sp[1]; $yMode = $sp[2];
                 $sh = (int)($h * $hFrac);
                 $sw = (int)($sh / 3.0);
-                $yOff = (int)(($h - $sh) / 2);
-                if ($sw < $w && $sw > 30 && $sh > 60) {
-                    $xPositions = ($hFrac === 0.82) ? [0.50] : (($hFrac === 0.68) ? [0.46, 0.54] : [0.28, 0.50, 0.72]);
+                if ($sw >= $w || $sw <= 30 || $sh <= 60) continue;
+                $yCentered = (int)(($h - $sh) / 2);
+                $yUp = (int)($h * (($hFrac >= 0.78) ? 0.085 : (($hFrac >= 0.70) ? 0.105 : 0.145)));
+                $yOffsets = ($yMode === 'center') ? [$yCentered] : (($yMode === 'up') ? [$yUp, $yCentered] : [$yCentered, $yUp]);
+                $yOffsets = array_unique($yOffsets);
+                foreach ($yOffsets as $yOff) {
                     foreach ($xPositions as $xf) {
                         $xOff = (int)(($w - $sw) * $xf);
                         $cs = @imagecrop($src, ['x' => max(0, $xOff), 'y' => max(0, $yOff), 'width' => $sw, 'height' => $sh]);
                         if ($cs) $rawCrops[] = $cs;
                     }
-                }
-            }
-            // Strip 1:3 dipegang tangan agak naik di atas tengah (top ~14.5%, tinggi ~65%)
-            $shHand = (int)($h * 0.65);
-            $swHand = (int)($shHand / 3.0);
-            $yOffHand = (int)($h * 0.145);
-            if ($swHand < $w && $swHand > 30 && $shHand > 60) {
-                foreach ([0.50, 0.54] as $xf) {
-                    $xOffHand = (int)(($w - $swHand) * $xf);
-                    $cs = @imagecrop($src, ['x' => max(0, $xOffHand), 'y' => max(0, $yOffHand), 'width' => $swHand, 'height' => $shHand]);
-                    if ($cs) $rawCrops[] = $cs;
                 }
             }
         } else {
