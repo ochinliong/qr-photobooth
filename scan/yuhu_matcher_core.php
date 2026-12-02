@@ -623,10 +623,10 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
     $bestCoreSim = 0.0;
     $bestHalfMin = 0.0;
     $bestEdgeSim = 0.0;
-    $STAGE2_THRESHOLD = 55.0;
+    $STAGE2_THRESHOLD = 52.0;
     $MIN_CORE_PEOPLE_SCORE = 48.0;
     $MIN_HALF_POSE_SCORE = 42.0;
-    $MIN_EDGE_TEXTURE_SCORE = 30.0;
+    $MIN_EDGE_TEXTURE_SCORE = 26.0;
     $qFineCache = [];
     $qInnerCache = [];
     $qCoreCache = [];
@@ -678,7 +678,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
         foreach ($varsToTest as $vIdx) {
             if (!isset($queryVars[$vIdx]['gd'])) continue;
             $baseGd = $queryVars[$vIdx]['gd'];
-            $tiltAngles = ($vIdx === $cand['top_vars'][0]) ? [0.0, -2.5, 2.5, -4.5, 4.5] : [0.0];
+            $tiltAngles = ($vIdx === $cand['top_vars'][0]) ? [0.0, -2.5, 2.5] : [0.0];
 
             foreach ($tiltAngles as $tAngle) {
                 $qGd = ($tAngle === 0.0) ? $baseGd : @imagerotate($baseGd, $tAngle, 0);
@@ -720,7 +720,7 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
                         $coreSim  = ($pCoreFine && !empty($qCoreCache[$inKey])) ? yuhuCompareFineGrids($qCoreCache[$inKey], $pCoreFine, 16, 24) : $innerSim;
                         $hiRes    = ($pHiResFine && !empty($qHiResCache[$inKey])) ? yuhuCompareHighResTexture($qHiResCache[$inKey], $pHiResFine, 40, 56) : ['score' => $coreSim, 'edge' => 50.0];
                         $edgeSim  = $hiRes['edge'];
-                        $combinedSim = (0.10 * $fullSim) + (0.20 * $innerSim) + (0.25 * $coreSim) + (0.25 * $hiRes['score']) + (0.10 * $skinSim) + (0.10 * $halfMin);
+                        $combinedSim = (0.10 * $fullSim) + (0.20 * $innerSim) + (0.45 * $coreSim) + (0.15 * $skinSim) + (0.10 * $halfMin);
                     }
                 }
 
@@ -755,7 +755,8 @@ function yuhuRunVisualMatch($queryImg, $photoIndex, $startTime) {
         if (isset($qv['gd'])) @imagedestroy($qv['gd']);
     }
 
-    $isValid = ($bestMatch !== null && $bestScore >= $STAGE2_THRESHOLD && $bestCoreSim >= $MIN_CORE_PEOPLE_SCORE && $bestHalfMin >= $MIN_HALF_POSE_SCORE && $bestEdgeSim >= $MIN_EDGE_TEXTURE_SCORE);
+    $edgeGuardPass = ($bestScore >= 64.0 || $bestCoreSim >= 68.0 || $bestEdgeSim >= $MIN_EDGE_TEXTURE_SCORE);
+    $isValid = ($bestMatch !== null && $bestScore >= $STAGE2_THRESHOLD && $bestCoreSim >= $MIN_CORE_PEOPLE_SCORE && $bestHalfMin >= $MIN_HALF_POSE_SCORE && $edgeGuardPass);
     return [
         'match_found' => $isValid,
         'best_match'  => $isValid ? $bestMatch : null,
